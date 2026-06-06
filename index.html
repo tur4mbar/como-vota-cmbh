@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de Votação — Câmara Municipal de Belo Horizonte</title>
+<style>
+:root{color-scheme:light;
+ --sim:#1f9d57; --nao:#d23b3b; --abs:#e6a700; --bg:#f4f6f8; --card:#fff; --ink:#1a2230; --muted:#6b7685; --line:#e2e7ee;}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:18px 22px 10px}
+h1{font-size:20px;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13px}
+.panel{position:sticky;top:0;z-index:20;background:rgba(244,246,248,.96);backdrop-filter:blur(6px);
+ border-bottom:1px solid var(--line);padding:12px 22px}
+.tally{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chip{display:flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);
+ border-radius:999px;padding:6px 13px;font-size:13px;font-weight:600}
+.dot{width:11px;height:11px;border-radius:50%}
+.bar{height:14px;border-radius:8px;overflow:hidden;display:flex;margin-top:11px;border:1px solid var(--line);background:#eef1f5}
+.bar span{display:block;height:100%;transition:width .3s}
+.verdict{margin-top:11px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.badge{padding:4px 12px;border-radius:8px;color:#fff;font-size:13px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button.ctl{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 13px;
+ font-size:13px;font-weight:600;cursor:pointer;color:var(--ink)}
+button.ctl:hover{border-color:#b9c2cf}
+select{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px;padding:18px 22px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;
+ text-align:center;transition:transform .08s,box-shadow .15s,border-color .15s;position:relative;border-top-width:4px}
+.card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(20,30,50,.10)}
+.card.sim{border-top-color:var(--sim)}
+.card.nao{border-top-color:var(--nao)}
+.card.abs{border-top-color:var(--abs)}
+.card.none{border-top-color:var(--line)}
+.ph{width:100%;aspect-ratio:1/1;object-fit:cover;background:#e8edf3;display:block}
+.nm{font-size:12px;font-weight:600;padding:7px 6px 2px;line-height:1.2;min-height:42px}
+.pt{font-size:10px;color:var(--muted);padding-bottom:8px;font-weight:600}
+.vstamp{position:absolute;top:8px;left:8px;font-size:10px;font-weight:800;letter-spacing:.5px;
+ color:#fff;padding:3px 7px;border-radius:6px;opacity:0;transform:scale(.8);transition:.15s}
+.card.sim .vstamp{opacity:1;transform:scale(1);background:var(--sim)}
+.card.nao .vstamp{opacity:1;transform:scale(1);background:var(--nao)}
+.card.abs .vstamp{opacity:1;transform:scale(1);background:var(--abs)}
+.hint{color:var(--muted);font-size:12px;padding:0 22px 8px}
+</style>
+</head>
+<body>
+<header>
+ <h1>Painel de Votação — Câmara Municipal de BH</h1>
+ <div class="sub">Legislatura 2025–2028 · 41 vereadores · simulação de votação</div>
+</header>
+
+<div class="panel">
+ <div class="tally" id="tally"></div>
+ <div class="bar" id="bar"><span id="bSim" style="background:var(--sim)"></span><span id="bNao" style="background:var(--nao)"></span><span id="bAbs" style="background:var(--abs)"></span></div>
+ <div class="verdict" id="verdict"></div>
+ <div class="controls">
+  <select id="filtro"><option value="">Todos os partidos</option></select>
+  <button class="ctl" onclick="sortear()">🎲 Sortear votação</button>
+  <button class="ctl" onclick="setAll('sim')">Todos SIM</button>
+  <button class="ctl" onclick="setAll('nao')">Todos NÃO</button>
+  <button class="ctl" onclick="setAll('none')">Limpar</button>
+ </div>
+</div>
+<div class="hint">Clique em um vereador para alternar o voto: <b>Sim → Não → Abstenção → sem voto</b>. Maioria absoluta = 21 votos.</div>
+<div class="grid" id="grid"></div>
+
+<script>
+const PREF="https://www.cmbh.mg.gov.br/sites/default/files/styles/vereador/public/";
+const V=[
+["Arruda","REPUBLICANOS","arruda_0.jpg?itok=fcFnnzYf"],
+["Braulio Lara","NOVO","braulio_lara.jpg?itok=O8ldJE2q"],
+["Bruno Miranda","PDT","bruno_miranda.jpeg?itok=8kQUxNdq"],
+["Cláudio do Mundo Novo","PL","claudio_do_mundo_novo.jpg?itok=XS2BQFd0"],
+["Cleiton Xavier","UNIÃO","cleiton_xavier-2.png?itok=LhqSVOXO"],
+["Diego Sanches","SOLIDARIEDADE","diego_sanches.jpg?itok=ukuVYXb8"],
+["Dr. Bruno Pedralva","PT","dr_bruno_pedralva.jpeg?itok=we8s6tdp"],
+["Dra. Michelly Siqueira","PRD","dra_michelly_siqueira.jpg?itok=1Q6F4yyK"],
+["Edmar Branco","PCdoB","edmar_branco_0.jpg?itok=J5Rcy3Js"],
+["Fernanda Pereira Altoé","NOVO","fernanda_pereira_altoe.jpeg?itok=KIFsb2KI"],
+["Flávia Borja","PODE","flavia_borja.jpeg?itok=Fne8nLpi"],
+["Helinho da Farmácia","PSD","helinho_da_farmacia.jpeg?itok=VctRe8Wx"],
+["Helton Junior","PSD","helton_junior_0.jpg?itok=U5njdRHe"],
+["Irlan Melo","PL","vereador_irlan_2.jpg?itok=70P1w-EL"],
+["Iza Lourença","PSOL","iza_lourenca.jpeg?itok=4NE8mDzu"],
+["Janaina Cardoso","UNIÃO","janaina_cardoso_0.jpg?itok=YfTQa6HX"],
+["José Ferreira","PODE","jose_ferreira.png?itok=m_Qej-Qs"],
+["Juhlia Santos","PSOL","juhlia_santos.jpg?itok=sUdExxl-"],
+["Juninho Los Hermanos","AVANTE","juninho_los_hermanos.jpg?itok=vlaLgxHI"],
+["Leonardo Ângelo","CIDADANIA","leonardo_angelo_da_itatiaia_0.jpg?itok=LVbT_roB"],
+["Loíde Gonçalves","MDB","loide_goncalves_0.jpg?itok=8vitmq0l"],
+["Lucas Ganem","MDB","lucas_ganem.jpg?itok=Zfd3YaIQ"],
+["Luiza Dulci","PT","luiza_dulci.jpg?itok=pk2SdNGs"],
+["Maninho Félix","PSD","maninho_felix.jpeg?itok=Iep4v40h"],
+["Marilda Portela","PL","marilda_portela.jpg?itok=01mpoTYY"],
+["Neném da Farmácia","MOBILIZA","nenem_da_farmacia.jpg?itok=ERA1Spg_"],
+["Osvaldo Lopes","PODE","osvaldo_lopes.jpg?itok=0bn8_0vA"],
+["Pablo Almeida","PL","pablo_almeida.jpg?itok=jtIEycwT"],
+["Pedro Patrus","PT","pedro_patrus.png?itok=WFTxpRq8"],
+["Pedro Rousseff","PT","pedro_rousseff.jpg?itok=hSOhU3bj"],
+["Professor Juliano Lopes","PODE","professor_juliano_lopes.jpg?itok=Lw9GNk8e"],
+["Professora Marli","PP","professora_marli.jpg?itok=PECinh6F"],
+["Professora Nara","REDE","professora_nara.png?itok=Js-1Qv99"],
+["Rudson Paixão","SOLIDARIEDADE","rudson_paixao_3.jpg?itok=QVfiYQm7"],
+["Sargento Jalyson","PL","sargento_jalyson.jpg?itok=g3_V3r3p"],
+["Tileléo","PP","tileleo.jpg?itok=fVhfdf_M"],
+["Trópia","NOVO","marcela_tropia_1.jpg?itok=omrCtyO7"],
+["Uner Augusto","PL","uner_augusto_0.jpg?itok=NweIUgNT"],
+["Vile Santos","PL","vile.jpg?itok=qoO0eJ9f"],
+["Wagner Ferreira","REDE","wagner_ferreira.jpeg?itok=uPsCqRFc"],
+["Wanderley Porto","PRD","wanderley_porto.jpg?itok=HkdD0iDU"]
+];
+const ORDER=["none","sim","nao","abs"];
+const LBL={sim:"SIM",nao:"NÃO",abs:"ABST."};
+let votos=V.map(()=>"none");
+
+const grid=document.getElementById("grid");
+const filtro=document.getElementById("filtro");
+[...new Set(V.map(v=>v[1]))].sort().forEach(p=>{const o=document.createElement("option");o.value=p;o.textContent=p;filtro.appendChild(o)});
+
+V.forEach((v,i)=>{
+ const c=document.createElement("div");
+ c.className="card none";c.dataset.i=i;c.dataset.party=v[1];
+ c.innerHTML=`<span class="vstamp"></span><img class="ph" loading="lazy" src="${PREF}${v[2]}" alt="${v[0]}"
+   onerror="this.style.background='#dde3ea';this.removeAttribute('src')">
+   <div class="nm">${v[0]}</div><div class="pt">${v[1]}</div>`;
+ c.onclick=()=>{votos[i]=ORDER[(ORDER.indexOf(votos[i])+1)%4];render()};
+ grid.appendChild(c);
+});
+filtro.onchange=()=>{const p=filtro.value;
+ [...grid.children].forEach(c=>c.style.display=(!p||c.dataset.party===p)?"":"none")};
+
+function setAll(s){votos=votos.map(()=>s);render()}
+function sortear(){votos=votos.map(()=>{const r=Math.random();return r<.45?"sim":r<.85?"nao":r<.95?"abs":"none"});render()}
+
+function render(){
+ [...grid.children].forEach(c=>{const v=votos[c.dataset.i];
+  c.className="card "+v;c.querySelector(".vstamp").textContent=LBL[v]||""});
+ const s=votos.filter(x=>x==="sim").length, n=votos.filter(x=>x==="nao").length,
+       a=votos.filter(x=>x==="abs").length, p=votos.filter(x=>x==="none").length, tot=41;
+ document.getElementById("tally").innerHTML=
+  `<div class="chip"><span class="dot" style="background:var(--sim)"></span>Sim ${s}</div>
+   <div class="chip"><span class="dot" style="background:var(--nao)"></span>Não ${n}</div>
+   <div class="chip"><span class="dot" style="background:var(--abs)"></span>Abstenção ${a}</div>
+   <div class="chip"><span class="dot" style="background:#cfd6df"></span>Sem voto ${p}</div>
+   <div class="chip">Presentes ${s+n+a}/${tot}</div>`;
+ document.getElementById("bSim").style.width=(s/tot*100)+"%";
+ document.getElementById("bNao").style.width=(n/tot*100)+"%";
+ document.getElementById("bAbs").style.width=(a/tot*100)+"%";
+ const vd=document.getElementById("verdict");
+ const apr=s>=21;
+ let txt,col;
+ if(s+n+a===0){txt="Aguardando votos";col="#9aa4b1";}
+ else if(apr){txt=`APROVADO por maioria absoluta (${s} ≥ 21)`;col="var(--sim)";}
+ else {txt=`Faltam ${21-s} voto(s) para maioria absoluta`;col=s>n?"var(--abs)":"var(--nao)";}
+ vd.innerHTML=`<span class="badge" style="background:${col}">${txt}</span>
+   <span style="font-size:13px;color:var(--muted)">Maioria simples: ${s>n?"Sim à frente":n>s?"Não à frente":"empate"}</span>`;
+}
+render();
+</script>
+</body>
+</html>
